@@ -380,10 +380,35 @@
     }).join('') : '<tr><td colspan="5"><div class="empty-state"><i class="fa-solid fa-user-shield"></i>No sub-admin accounts yet. Create the first one when Cloud Functions are deployed.</div></td></tr>';
   }
 
+  function ruleSectionsFromEditor() {
+    return [...document.querySelectorAll('[data-rule-row]')].map(row => ({
+      title: row.querySelector('[data-rule-title]').value.trim(),
+      content: row.querySelector('[data-rule-content]').value.trim()
+    })).filter(section => section.title || section.content);
+  }
+  function renderRuleSections(sections = []) {
+    const target = $('rules-sections');
+    if (!Array.isArray(sections) || !sections.length) {
+      target.innerHTML = '<div class="note-box">No extra rule sections yet. Select “Add a rule” to create one.</div>';
+      return;
+    }
+    target.innerHTML = sections.map((section,index) => `
+      <div class="panel-card" data-rule-row style="padding:14px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <strong style="font-size:12px">Rule ${index+1}</strong>
+          <button class="mini-action delete" type="button" data-remove-rule="${index}" aria-label="Remove rule ${index+1}"><i class="fa-solid fa-trash"></i> Remove</button>
+        </div>
+        <label class="field-label" for="rule-title-${index}">Rule title</label>
+        <input class="admin-field" id="rule-title-${index}" data-rule-title maxlength="140" value="${esc(section.title || section.heading || '')}" placeholder="e.g. Player eligibility">
+        <label class="field-label" for="rule-content-${index}">Rule details</label>
+        <textarea class="admin-textarea" id="rule-content-${index}" data-rule-content maxlength="3000" style="min-height:90px" placeholder="Type the rule players need to follow...">${esc(section.content || section.text || section.description || '')}</textarea>
+      </div>`).join('');
+  }
   function fillContentSettings() {
     const t = state.settings.tournament || {};
     const announcement = t.announcement || {};
     const live = t.liveStream || {};
+    const rules = state.settings.rules || {};
     if (document.activeElement !== $('announcement-text')) $('announcement-text').value = announcement.text || '';
     $('announcement-active').checked = !!announcement.active;
     if (document.activeElement !== $('live-title')) $('live-title').value = live.title || '';
@@ -398,17 +423,22 @@
     $('setting-registration-open').checked = t.registrationOpen === true || t.registration?.open === true;
     $('setting-maintenance-note').value = t.maintenanceNotice || '';
     $('setting-maintenance').checked = !!t.maintenanceMode;
-    $('rules-json').value = JSON.stringify(state.settings.rules || {}, null, 2);
+    if (document.activeElement !== $('rules-notice')) $('rules-notice').value = rules.notice || rules.content || rules.rulesText || '';
+    if (!document.querySelector('[data-rule-row]')) renderRuleSections(Array.isArray(rules.sections) ? rules.sections : (Array.isArray(rules.rules) ? rules.rules : []));
     const master = isMaster();
     $('setting-season').disabled = !master; $('setting-theme').disabled = !master;
     $('setting-team-limit').disabled = !master; $('setting-matches-per-team').disabled = !master;
     $('setting-max-subs').disabled = !master; $('setting-maintenance-note').disabled = !master;
     $('setting-registration-open').disabled = !master; $('setting-maintenance').disabled = !master;
     $('setting-prize').disabled = !can('prize_edit');
-    $('save-settings').disabled = !canAny(['prize_edit']) && !master;
+    $('save-settings').disabled = !master;
     $('announcement-text').disabled = !can('announcement_edit'); $('announcement-active').disabled = !can('announcement_edit'); $('save-announcement').disabled = !can('announcement_edit');
     $('live-title').disabled = !can('livestream_edit'); $('live-url').disabled = !can('livestream_edit'); $('live-active').disabled = !can('livestream_edit'); $('save-livestream').disabled = !can('livestream_edit');
-    $('rules-json').disabled = !can('rules_edit'); $('save-rules').disabled = !can('rules_edit');
+    const canEditRules = can('rules_edit');
+    $('rules-notice').disabled = !canEditRules;
+    $('add-rule-section').disabled = !canEditRules;
+    $('rules-sections').querySelectorAll('input,textarea,button').forEach(field => { field.disabled = !canEditRules; });
+    $('save-rules').disabled = !canEditRules && !can('prize_edit');
   }
 
   function renderActivePage() {
@@ -497,6 +527,35 @@
     });
   }
 
+  function compressAdminPlayerPhoto(file) {
+    if (!file || !file.type.startsWith('image/')) return Promise.reject(new Error('Choose an image file.'));
+    if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error('Choose a photo smaller than 5 MB.'));
+    return new Promise((resolve,reject) => {
+      const image = new Image();
+      const url = URL.createObjectURL(file);
+      const fail = message => { URL.revokeObjectURL(url); reject(new Error(message)); };
+      image.onload = () => {
+        URL.revokeObjectURL(url);
+        const scale = Math.min(1,512/Math.max(image.width,image.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1,Math.round(image.width*scale));
+        canvas.height = Math.max(1,Math.round(image.height*scale));
+        const context = canvas.getContext('2d');
+        if (!context) return reject(new Error('Could not prepare this photo. Try another image.'));
+        context.drawImage(image,0,0,canvas.width,canvas.height);
+        let quality = .72, data;
+        try {
+          data = canvas.toDataURL('image/jpeg',quality);
+          while(data.length>85000&&quality>.35){quality-=.08;data=canvas.toDataURL('image/jpeg',quality);}
+        } catch (_) { return reject(new Error('Could not compress this photo. Try another image.')); }
+        if(data.length>92000) reject(new Error('This photo is still too large after compression. Choose another image.'));
+        else resolve(data);
+      };
+      image.onerror = () => fail('Could not open this image. Try another photo.');
+      image.src = url;
+    });
+  }
+
   function openPlayerEditor(id = null) {
     const old = id ? getPlayerRecord(id) : null;
     if (old && !canAny(['player_edit_details','player_edit_photo','player_manage_subs'])) throw new Error('You cannot edit players.');
@@ -508,6 +567,7 @@
     const canManageSubs = can('player_manage_subs');
     const initialSub = old ? !!old.isSub : (canManageSubs && !can('player_edit_details'));
     const teamOptions = [{value:'',label:'Select team'}, ...teams];
+    const currentPhoto = old?.photoUrl || old?.photo || '';
     openModal(old ? 'Edit player' : 'Add player', `
       <div class="form-grid">
         ${makeSelect('Team','player-team',old?.teamId || '',teamOptions,teamEdit ? 'required' : 'disabled')}
@@ -515,13 +575,42 @@
         ${makeInput('Free Fire UID','player-uid',old?.uid || '', 'text', detail ? '' : 'disabled')}
         ${makeInput('Device','player-device',old?.device || '', 'text', detail ? '' : 'disabled')}
         ${makeInput('Role','player-role',old?.role || (old?.isSub ? 'Substitute' : 'Starter'), 'text', detail || subs ? '' : 'disabled')}
-        ${makeInput('Photo URL','player-photo',old?.photoUrl || '', 'url', photo ? '' : 'disabled')}
+        <div class="form-row full">
+          <label class="field-label" for="player-photo-file">Player photo</label>
+          <input class="admin-field" id="player-photo-file" type="file" accept="image/*" ${photo ? '' : 'disabled'}>
+          <div class="form-hint">Choose from your gallery or files. Images are compressed before saving.</div>
+          <img id="player-photo-preview" src="${esc(currentPhoto)}" alt="Player photo preview" ${currentPhoto ? '' : 'hidden'} style="display:block;max-width:150px;max-height:150px;object-fit:cover;border-radius:12px;margin-top:8px">
+          <label class="check-row" style="margin-top:8px"><input id="player-photo-remove" type="checkbox" ${currentPhoto&&photo ? '' : 'disabled'}> Remove current photo</label>
+        </div>
         ${makeInput('Roster order','player-order',old?.slotOrder ?? 0, 'number', subs ? 'min="0" max="99"' : 'disabled')}
         <div class="form-row"><label class="field-label">Roster position</label><label class="check-row"><input id="player-is-sub" type="checkbox" ${initialSub ? 'checked' : ''} ${canManageSubs ? '' : 'disabled'}> Substitute</label></div>
       </div>
-      <p class="form-hint">Player documents use teamId, ign, uid, device, role, isSub, photoUrl and slotOrder.</p>
+      <p class="form-hint">Player photos are stored with the roster record after compression.</p>
     `, `<button class="quiet-action" data-modal-close>Cancel</button><button class="primary-action" id="save-player"><i class="fa-solid fa-floppy-disk"></i> Save player</button>`);
+    let previewObjectUrl = '';
+    const fileInput = $('player-photo-file');
+    const preview = $('player-photo-preview');
+    const removePhoto = $('player-photo-remove');
+    fileInput.addEventListener('change', () => {
+      if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+      previewObjectUrl = '';
+      const file = fileInput.files?.[0];
+      if (file) {
+        previewObjectUrl = URL.createObjectURL(file);
+        preview.src = previewObjectUrl; preview.hidden = false; removePhoto.checked = false;
+      } else {
+        preview.src = currentPhoto; preview.hidden = !currentPhoto;
+      }
+    });
+    removePhoto.addEventListener('change', () => {
+      if (!removePhoto.checked) return;
+      fileInput.value = '';
+      preview.hidden = true;
+    });
     $('save-player').addEventListener('click', async () => {
+      const button = $('save-player');
+      button.disabled = true;
+      button.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Saving player…';
       try {
         const patch = {};
         const isSub = $('player-is-sub').checked;
@@ -539,7 +628,12 @@
           patch.isSub = isSub;
           if (old && !can('player_edit_details')) patch.role = $('player-role').value.trim() || (isSub ? 'Substitute' : 'Starter');
         }
-        if (!old || can('player_edit_photo')) patch.photoUrl = $('player-photo').value.trim();
+        if (!old || can('player_edit_photo')) {
+          const file = fileInput.files?.[0];
+          if (file) patch.photoUrl = await compressAdminPlayerPhoto(file);
+          else if (removePhoto.checked) patch.photoUrl = '';
+          else if (!old) patch.photoUrl = '';
+        }
         if (!patch.teamId && !old) throw new Error('Select a team.');
         if (patch.ign === '') throw new Error('Player IGN is required.');
         if (old) {
@@ -550,8 +644,13 @@
           const ref = await db.collection('players').add(patch);
           showToast(`Player added (${ref.id}).`);
         }
+        if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
         closeModal();
-      } catch (error) { showToast(error.message || 'Could not save player.', 'error'); }
+      } catch (error) {
+        showToast(error.message || 'Could not save player.', 'error');
+        button.disabled = false;
+        button.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save player';
+      }
     });
   }
 
@@ -760,17 +859,32 @@
       patch.maintenanceMode = $('setting-maintenance').checked;
       patch.maintenanceNotice = $('setting-maintenance-note').value.trim();
     }
-    if (can('prize_edit')) patch.prizePool = $('setting-prize').value.trim();
     if (!Object.keys(patch).length) throw new Error('You do not have permission to update these settings.');
     await db.collection('settings').doc('tournament').set({...patch,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
     showToast('Tournament settings saved.');
   }
   async function saveRules() {
-    requirePermission('rules_edit');
-    let data; try { data = JSON.parse($('rules-json').value); } catch (_) { throw new Error('Rules JSON is invalid.'); }
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Rules must be a JSON object.');
-    await db.collection('settings').doc('rules').set({...data,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
-    showToast('Rules document saved.');
+    const canEditRules = can('rules_edit');
+    const canEditPrize = can('prize_edit');
+    if (!canEditRules && !canEditPrize) throw new Error('You do not have permission to edit rules or the prize pool.');
+    const batch = db.batch();
+    if (canEditRules) {
+      const existing = state.settings.rules || {};
+      const data = {
+        ...existing,
+        notice:$('rules-notice').value.trim(),
+        sections:ruleSectionsFromEditor()
+      };
+      batch.set(db.collection('settings').doc('rules'),{...data,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+    }
+    if (canEditPrize) {
+      batch.set(db.collection('settings').doc('tournament'),{
+        prizePool:$('setting-prize').value.trim(),
+        updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+      },{merge:true});
+    }
+    await batch.commit();
+    showToast(canEditRules && canEditPrize ? 'Rules and prize pool saved.' : (canEditRules ? 'Rules saved.' : 'Prize pool saved.'));
   }
 
   function permissionMarkup(current = {}) {
@@ -971,6 +1085,20 @@
   $('save-announcement').addEventListener('click', async () => { try { await saveAnnouncement(); } catch(e) { showToast(e.message,'error'); } });
   $('save-livestream').addEventListener('click', async () => { try { await saveLivestream(); } catch(e) { showToast(e.message,'error'); } });
   $('save-settings').addEventListener('click', async () => { try { await saveGeneralSettings(); } catch(e) { showToast(e.message,'error'); } });
+  $('add-rule-section').addEventListener('click', () => {
+    const sections = ruleSectionsFromEditor();
+    sections.push({title:'',content:''});
+    renderRuleSections(sections);
+    $('rules-sections').querySelectorAll('input,textarea,button').forEach(field => { field.disabled = !can('rules_edit'); });
+  });
+  $('rules-sections').addEventListener('click', event => {
+    const remove = event.target.closest('[data-remove-rule]');
+    if (!remove) return;
+    const sections = ruleSectionsFromEditor();
+    sections.splice(Number(remove.dataset.removeRule),1);
+    renderRuleSections(sections);
+    $('rules-sections').querySelectorAll('input,textarea,button').forEach(field => { field.disabled = !can('rules_edit'); });
+  });
   $('save-rules').addEventListener('click', async () => { try { await saveRules(); } catch(e) { showToast(e.message,'error'); } });
   $('add-subadmin').addEventListener('click', () => { try { openSubAdminEditor(); } catch(e) { showToast(e.message,'error'); } });
   $('export-backup').addEventListener('click', async () => { try { await exportBackup(); } catch(e) { showToast(e.message || 'Backup export failed.','error'); } });
