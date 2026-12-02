@@ -49,6 +49,7 @@
   }
   function isCompleted(match) {
     const status = String(match.status || match.matchStatus || '').toLowerCase();
+    if (['scheduled', 'upcoming', 'live', 'in progress', 'in-progress'].includes(status)) return false;
     return ['complete', 'completed', 'finished', 'played', 'done', 'result'].includes(status) || match.completed === true || match.isComplete === true || (getScore(match, 'A') !== null && getScore(match, 'B') !== null);
   }
   function safeUrl(value) {
@@ -59,8 +60,32 @@
     const a = getScore(match, 'A'); const b = getScore(match, 'B');
     return a === null || b === null ? 'VS' : `${a} : ${b}`;
   }
+  function linkedMatchReport(match) {
+    const reportId = match?.matchReportId || match?.scoreboardId || '';
+    if (!reportId) return match;
+    const report = srp().matches.find(item => item.id === reportId);
+    if (!report) return match;
+    return {
+      ...report,
+      ...match,
+      id: match.id || report.id,
+      status: report.status || report.matchStatus || match.status || 'scheduled',
+      stats: Array.isArray(report.stats) ? report.stats : match.stats,
+      teamAId: report.teamAId || match.teamAId,
+      teamAName: report.teamAName || match.teamAName || match.teamA,
+      teamBId: report.teamBId || match.teamBId,
+      teamBName: report.teamBName || match.teamBName || match.teamB,
+      teamAScore: report.teamAScore ?? report.scoreA ?? report.aScore ?? match.teamAScore ?? match.scoreA ?? match.aScore,
+      teamBScore: report.teamBScore ?? report.scoreB ?? report.bScore ?? match.teamBScore ?? match.scoreB ?? match.bScore,
+      timestamp: match.timestamp ?? match.scheduledAt ?? report.timestamp ?? report.scheduledAt,
+      scheduledAt: match.scheduledAt ?? report.scheduledAt,
+      date: match.date || report.date,
+      vodUrl: report.vodUrl || report.proofUrl || report.matchProofUrl || report.youtubeUrl || match.vodUrl || match.proofUrl
+    };
+  }
   function sortedMatches(list) { return [...(list || [])].sort((a, b) => getMatchTime(b) - getMatchTime(a)); }
   function matchCard(match, options = {}) {
+    match = linkedMatchReport(match);
     const a = getTeamName(match, 'A'); const b = getTeamName(match, 'B');
     const scoreA = getScore(match, 'A'); const scoreB = getScore(match, 'B');
     const winner = scoreA !== null && scoreB !== null ? (scoreA === scoreB ? 'Draw' : (scoreA > scoreB ? a : b)) : '';
@@ -162,8 +187,8 @@
   }
 
   function showMatch(matchId) {
-    const match = srp().matches.find((item) => item.id === matchId) || srp().tMatches.find((item) => item.id === matchId);
-    if (!match) return;
+    const match = linkedMatchReport(srp().tMatches.find((item) => item.id === matchId) || srp().matches.find((item) => item.id === matchId) || {});
+    if (!match.id) return;
     state.modalMatchId = matchId;
     const a = getTeamName(match, 'A'); const b = getTeamName(match, 'B');
     const scoreA = getScore(match, 'A'); const scoreB = getScore(match, 'B');

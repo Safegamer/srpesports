@@ -46,8 +46,9 @@ service cloud.firestore {
       let after = getAfter(/databases/$(database)/documents/settings/tournament).data;
       let token = getAfter(/databases/$(database)/documents/tokens/$(data.tokenDocumentId)).data;
       return request.auth == null
-        && data.keys().hasOnly(['teamName', 'captainName', 'email', 'discord', 'players', 'accuracyConfirmed', 'status', 'tokenDocumentId', 'reservationId', 'createdAt'])
+        && data.keys().hasOnly(['teamName', 'teamLogo', 'captainName', 'email', 'discord', 'players', 'accuracyConfirmed', 'status', 'tokenDocumentId', 'reservationId', 'createdAt'])
         && data.teamName is string && data.teamName.size() > 0 && data.teamName.size() <= 40
+        && (!data.keys().hasAny(['teamLogo']) || data.teamLogo == null || (data.teamLogo is string && data.teamLogo.size() <= 92000 && data.teamLogo.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')))
         && data.captainName is string && data.captainName.size() > 0 && data.captainName.size() <= 50
         && data.email is string && data.email.size() <= 254 && data.email.matches('.*@.*[.].*')
         && data.discord is string && data.discord.size() <= 70

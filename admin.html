@@ -126,7 +126,7 @@
 
       <section class="admin-page" id="page-tournament">
         <div class="section-heading"><div><div class="eyebrow">Competition structure</div><h1 class="page-heading">Tournament Progression</h1><p class="page-description">Edit slot assignments and published tournament match documents.</p></div></div>
-        <div class="note-box" style="margin-bottom:14px">Add slots with the simple form. Tournament match documents keep the flexible editor because each stage uses different fields.</div>
+        <div class="note-box" style="margin-bottom:14px">Add slots with the simple form. Add and edit published fixtures with a short form. Existing tournament fields are preserved when you update a match.</div>
         <div class="content-grid">
           <section class="panel-card"><div class="section-heading" style="margin-bottom:12px"><div><div class="panel-title">Tournament slots</div><div class="panel-subtitle">Collection: tournament_slots</div></div><button class="primary-action" id="add-slot-button"><i class="fa-solid fa-plus"></i> Add slot</button></div><div id="slots-list"></div></section>
           <section class="panel-card"><div class="section-heading" style="margin-bottom:12px"><div><div class="panel-title">Tournament matches</div><div class="panel-subtitle">Collection: tournament_matches</div></div><button class="primary-action" id="add-tmatch-button"><i class="fa-solid fa-plus"></i> Add match</button></div><div id="tournament-matches-list"></div></section>
@@ -167,11 +167,6 @@
             <div id="rules-sections" style="display:grid;gap:12px;margin-top:12px"></div>
             <button class="primary-action" id="save-rules" style="margin-top:15px"><i class="fa-solid fa-scale-balanced"></i> Save rules & prize</button>
           </section>
-            <label class="field-label" for="rules-notice">Additional notice</label><textarea class="admin-textarea" id="rules-notice" style="min-height:90px" placeholder="Type any extra notice for players..."></textarea>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:17px"><strong class="field-label" style="margin:0">Rule sections</strong><button class="quiet-action" type="button" id="add-rule-section"><i class="fa-solid fa-plus"></i> Add a rule</button></div>
-            <div id="rules-sections" style="display:grid;gap:12px;margin-top:12px"></div>
-            <button class="primary-action" id="save-rules" style="margin-top:15px"><i class="fa-solid fa-scale-balanced"></i> Save rules & prize</button>
-          </section>
         </div>
       </section>
 
@@ -190,7 +185,7 @@
       <section class="admin-page" id="page-backups">
         <div class="section-heading"><div><div class="eyebrow">Data protection</div><h1 class="page-heading">Backups</h1><p class="page-description">Export tournament data to JSON and restore a backup by merging its documents into Firestore.</p></div></div>
         <div class="content-grid">
-          <section class="panel-card"><div class="panel-title">Create backup</div><p class="panel-subtitle">Exports teams, players, matches, tournament slots, tournament matches, tokens and settings. Sub-admin password data is never exported.</p><button class="primary-action" id="export-backup" style="margin-top:16px"><i class="fa-solid fa-file-arrow-down"></i> Export JSON backup</button></section>
+          <section class="panel-card"><div class="panel-title">Create backup</div><p class="panel-subtitle">Exports teams, players, matches, tournament slots, tournament matches, registration applications, tokens and settings. Application records include contact details and roster photos; keep the downloaded backup private. Sub-admin password data is never exported.</p><button class="primary-action" id="export-backup" style="margin-top:16px"><i class="fa-solid fa-file-arrow-down"></i> Export JSON backup</button></section>
           <section class="panel-card"><div class="panel-title">Restore backup</div><p class="panel-subtitle">Import uses merge writes and does not delete documents that are missing from the backup.</p><label class="field-label" for="backup-file">Select SRP backup JSON</label><input class="admin-field" id="backup-file" type="file" accept="application/json,.json"><button class="primary-action" id="import-backup" style="margin-top:14px"><i class="fa-solid fa-file-import"></i> Import and merge</button></section>
         </div>
         <div class="note-box" style="margin-top:14px"><strong>Restore safety:</strong> This first version never wipes collections. It merges backed-up documents by ID. Take a fresh export before importing any backup.</div>

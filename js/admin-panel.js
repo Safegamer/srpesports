@@ -354,16 +354,41 @@
     $('add-match-button').hidden = !can('match_create');
   }
 
-  function renderRawList(targetId, list, collection, permission) {
-    const target = $(targetId);
-    if (!list.length) { target.innerHTML = '<div class="empty-state">No records yet.</div>'; return; }
-    target.innerHTML = list.slice().sort((a,b) => String(a.id).localeCompare(String(b.id))).map(doc => `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border-bottom:1px solid rgba(255,255,255,.05)">
-        <div style="min-width:0"><div class="table-primary">${esc(doc.teamName || doc.roundName || doc.id)}</div><span class="table-secondary">${esc(doc.id)} · ${esc(JSON.stringify(doc).slice(0,90))}</span></div>
-        <button class="mini-action" data-raw-edit="${esc(collection)}|${esc(doc.id)}" ${can(permission) ? '' : 'disabled'}><i class="fa-solid fa-code"></i> JSON</button>
+  function renderSlotList() {
+    const target = $('slots-list');
+    if (!target) return;
+    if (!state.slots.length) { target.innerHTML = '<div class="empty-state">No tournament slots have been added yet.</div>'; return; }
+    target.innerHTML = state.slots.slice().sort((a,b) => Number(a.slotNumber || 0) - Number(b.slotNumber || 0)).map(slot => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px;border-bottom:1px solid rgba(255,255,255,.05)">
+        <div style="min-width:0">
+          <div class="table-primary">Slot ${esc(slot.slotNumber || '—')} · Group ${esc(slot.group || slot.groupName || '—')} · Position ${esc(slot.groupSlot || '—')}</div>
+          <span class="table-secondary">${esc(slot.teamName || 'Unassigned')} · ${slot.locked ? 'Locked' : 'Open'}</span>
+        </div>
+        <button class="mini-action" data-edit-slot="${esc(slot.id)}" ${can('tourney_slots') ? '' : 'disabled'}><i class="fa-solid fa-pen"></i> Edit</button>
       </div>`).join('');
   }
 
+  function renderTournamentMatches() {
+    const target = $('tournament-matches-list');
+    if (!target) return;
+    if (!state.tournamentMatches.length) { target.innerHTML = '<div class="empty-state">No tournament matches have been added yet.</div>'; return; }
+    const displayName = value => value && typeof value === 'object' ? (value.name || value.teamName || 'TBD') : (value || 'TBD');
+    target.innerHTML = state.tournamentMatches.slice().sort((a,b) => Number(a.timestamp || 0) - Number(b.timestamp || 0)).map(match => {
+      const teamA = displayName(match.teamAName || match.teamA);
+      const teamB = displayName(match.teamBName || match.teamB);
+      const scoreA = match.teamAScore ?? match.scoreA ?? match.aScore;
+      const scoreB = match.teamBScore ?? match.scoreB ?? match.bScore;
+      const score = scoreA !== undefined && scoreA !== null && scoreB !== undefined && scoreB !== null ? `${esc(scoreA)} : ${esc(scoreB)}` : 'VS';
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px;border-bottom:1px solid rgba(255,255,255,.05)">
+          <div style="min-width:0">
+            <div class="table-primary">${esc(match.stageName || match.stage || match.roundName || 'Tournament match')} · ${esc(teamA)} vs ${esc(teamB)}</div>
+            <span class="table-secondary">${esc(match.dayLabel || match.date || 'Date not set')} · ${score} · ${esc(match.status || 'scheduled')}</span>
+          </div>
+          <button class="mini-action" data-edit-tmatch="${esc(match.id)}" ${can('tourney_scores') ? '' : 'disabled'}><i class="fa-solid fa-pen"></i> Edit</button>
+        </div>`;
+    }).join('');
+  }
   function renderTokens() {
     const items = filtered(state.tokens.filter(token => !token.migratedTo), $('token-search').value, ['token','season','usedBy']);
     $('tokens-body').innerHTML = items.length ? items.map(t => `
@@ -447,7 +472,7 @@
       case 'teams': renderTeams(); break;
       case 'players': renderPlayers(); break;
       case 'matches': renderMatches(); break;
-      case 'tournament': renderRawList('slots-list', state.slots, 'tournament_slots', 'tourney_slots'); renderRawList('tournament-matches-list', state.tournamentMatches, 'tournament_matches', 'tourney_scores'); $('add-slot-button').disabled = !can('tourney_slots'); $('add-tmatch-button').disabled = !can('tourney_scores'); break;
+      case 'tournament': renderSlotList(); renderTournamentMatches(); $('add-slot-button').disabled = !can('tourney_slots'); $('add-tmatch-button').disabled = !can('tourney_scores'); break;
       case 'content': fillContentSettings(); break;
       case 'tokens': renderTokens(); break;
       case 'subadmins': renderSubAdmins(); break;
@@ -777,7 +802,8 @@
         ${makeInput('Team B score','match-score-b',old?.teamBScore ?? 0,'number',editScore ? 'min="0"' : 'disabled')}
         ${makeInput('Map','match-map',old?.map || 'Bermuda','text',editScore ? '' : 'disabled')}
         ${makeInput('Round / stage','match-round',old?.roundName || old?.round || 'Grove League','text',editScore ? '' : 'disabled')}
-        ${makeInput('Date label','match-date',old?.date || new Date().toLocaleDateString('en-IN'),'text',editScore ? '' : 'disabled')}
+        ${makeInput('Matchday label','match-date-label',old?.dayLabel || old?.date || '','text',editScore ? 'maxlength="60" placeholder="e.g. Day 1"' : 'disabled')}
+        ${makeInput('Scheduled date & time','match-date-time',localDateTimeValue(old?.timestamp ?? old?.scheduledAt ?? old?.matchDate),'datetime-local',editScore ? '' : 'disabled')}
         ${makeInput('VOD / proof URL','match-vod',old?.vodUrl || old?.proofUrl || '','url',editVod ? '' : 'disabled')}
         <div class="form-row full"><label class="field-label" for="match-status">Status</label><select id="match-status" class="admin-select" ${editScore ? '' : 'disabled'}><option value="scheduled" ${(old?.status || 'scheduled')==='scheduled'?'selected':''}>Scheduled</option><option value="live" ${old?.status==='live'?'selected':''}>Live</option><option value="completed" ${old?.status==='completed'?'selected':''}>Completed</option></select></div>
         <div class="form-row full" id="match-stats-roster"></div>
@@ -798,8 +824,23 @@
           patch.teamAId = a; patch.teamAName = teamName(a); patch.teamAScore = Number($('match-score-a').value || 0);
           patch.teamBId = b; patch.teamBName = teamName(b); patch.teamBScore = Number($('match-score-b').value || 0);
           patch.map = $('match-map').value.trim(); patch.roundName = $('match-round').value.trim();
-          patch.date = $('match-date').value.trim(); patch.status = $('match-status').value;
-          if (patch.status === 'completed' || !old) patch.timestamp = Date.now();
+          const dayLabel = $('match-date-label').value.trim();
+          const dateText = $('match-date-time').value;
+          const scheduleTimestamp = dateText ? new Date(dateText).getTime() : null;
+          if (dateText && !Number.isFinite(scheduleTimestamp)) throw new Error('Choose a valid match date and time.');
+          patch.dayLabel = dayLabel;
+          patch.status = $('match-status').value;
+          if (scheduleTimestamp !== null) {
+            patch.timestamp = scheduleTimestamp;
+            patch.scheduledAt = new Date(scheduleTimestamp).toISOString();
+            patch.date = new Date(scheduleTimestamp).toISOString();
+          } else if (old && (old.timestamp || old.scheduledAt || old.matchDate)) {
+            patch.timestamp = firebase.firestore.FieldValue.delete();
+            patch.scheduledAt = firebase.firestore.FieldValue.delete();
+            patch.date = dayLabel || firebase.firestore.FieldValue.delete();
+          } else {
+            patch.date = dayLabel;
+          }
         }
         if (!old || can('match_edit_vod')) patch.vodUrl = $('match-vod').value.trim();
         if (!old || can('match_edit_stats')) patch.stats = collectMatchStats();
@@ -810,27 +851,132 @@
     });
   }
 
-  function openRawEditor(collection, id = null) {
-    if (collection === 'tournament_slots') return openSlotEditor(id);
-    const permission = collection === 'tournament_slots' ? 'tourney_slots' : 'tourney_scores';
-    requirePermission(permission);
-    const list = collection === 'tournament_slots' ? state.slots : state.tournamentMatches;
-    const old = id ? list.find(x => x.id === id) : null;
-    openModal(old ? `Edit ${collection} document` : `Create ${collection} document`, `
-      ${makeInput('Document ID (optional for new records)','raw-id',old?.id || '', 'text',old ? 'disabled' : '')}
-      <label class="field-label" for="raw-json">Document JSON</label>
-      <textarea id="raw-json" class="admin-textarea" style="min-height:310px">${esc(JSON.stringify(old ? Object.fromEntries(Object.entries(old).filter(([k])=>k!=='id')) : (collection === 'tournament_slots' ? {slotNumber:state.slots.length+1,group:'A',groupSlot:state.slots.length+1,teamId:null,teamName:null,locked:false} : {roundName:'Grove League',status:'scheduled',teamAId:'',teamBId:''}),null,2))}</textarea>
-      <p class="form-hint">The full document is saved as entered. Preserve field names used by the public tournament renderer.</p>
-    `, `<button class="quiet-action" data-modal-close>Cancel</button><button class="primary-action" id="save-raw"><i class="fa-solid fa-floppy-disk"></i> Save document</button>`);
-    $('save-raw').addEventListener('click', async () => {
+  function localDateTimeValue(value) {
+    if (!value) return '';
+    let date;
+    if (typeof value.toDate === 'function') date = value.toDate();
+    else if (value && typeof value === 'object' && Number.isFinite(value.seconds)) date = new Date(value.seconds * 1000);
+    else if (typeof value === 'number') date = new Date(value < 1e12 ? value * 1000 : value);
+    else date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    date = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return date.toISOString().slice(0,16);
+  }
+
+  function openTournamentMatchEditor(id = null) {
+    requirePermission('tourney_scores');
+    const old = id ? state.tournamentMatches.find(match => match.id === id) : null;
+    if (id && !old) throw new Error('Tournament match not found. Refresh and try again.');
+    const stageOptions = [
+      {value:'league',label:'Grove League'},
+      {value:'knockout',label:'Canopy Knockout'},
+      {value:'playoff',label:'Banyan & Pine Playoffs'},
+      {value:'grand',label:'Evergreen Grand Final'}
+    ];
+    const oldStageText = String(old?.stage || old?.stageKey || old?.stageName || old?.roundName || '').toLowerCase();
+    const stage = oldStageText.includes('grand') || oldStageText.includes('evergreen') ? 'grand'
+      : oldStageText.includes('knock') || oldStageText.includes('round of') || oldStageText.includes('elimination') ? 'knockout'
+      : oldStageText.includes('playoff') || oldStageText.includes('banyan') || oldStageText.includes('pine') || oldStageText.includes('semi') ? 'playoff'
+      : 'league';
+    const teamOptions = [{value:'',label:'Choose team / TBD'}, ...state.teams.map(team => ({value:team.id,label:team.name || team.id})), {value:'__custom__',label:'Custom name / TBD'}];
+    const reportOptions = [{value:'',label:'No linked Match Center report'}, ...state.matches.map(match => ({value:match.id,label:(match.teamAName || 'Team A') + ' vs ' + (match.teamBName || 'Team B') + ' · ' + (match.status || 'scheduled')}))];
+    const oldSide = side => {
+      const raw = old?.[`team${side}Name`] ?? old?.[`team${side}`];
+      const direct = raw && typeof raw === 'object' ? (raw.name || raw.teamName || '') : String(raw || '');
+      const idValue = String(old?.[`team${side}Id`] || (state.teams.some(team => team.id === direct) ? direct : '') || '');
+      const byId = state.teams.find(team => team.id === idValue);
+      const byName = state.teams.find(team => team.name === direct);
+      const team = byId || byName;
+      return {select:team?.id || (direct ? '__custom__' : ''), name:team ? '' : direct};
+    };
+    const a = oldSide('A'); const b = oldSide('B');
+    const scoreA = old?.teamAScore ?? old?.scoreA ?? old?.aScore ?? old?.score?.a ?? '';
+    const scoreB = old?.teamBScore ?? old?.scoreB ?? old?.bScore ?? old?.score?.b ?? '';
+    const dateValue = localDateTimeValue(old?.timestamp ?? old?.scheduledAt ?? old?.matchDate ?? old?.date);
+    const selectSide = (side, value) => `
+      <div class="form-row">
+        <label class="field-label" for="tmatch-team-${side.toLowerCase()}">Team ${side}</label>
+        <select class="admin-select" id="tmatch-team-${side.toLowerCase()}">${teamOptions.map(option => `<option value="${esc(option.value)}" ${String(option.value) === String(value) ? 'selected' : ''}>${esc(option.label)}</option>`).join('')}</select>
+        <input class="admin-field tmatch-custom-team" id="tmatch-team-${side.toLowerCase()}-custom" maxlength="60" placeholder="Team name or TBD label" value="${esc(side === 'A' ? a.name : b.name)}" style="margin-top:7px;display:${value === '__custom__' ? 'block' : 'none'}">
+      </div>`;
+    openModal(old ? 'Edit tournament match' : 'Add tournament match', `
+      <div class="form-grid">
+        ${makeSelect('Tournament stage','tmatch-stage',stage,stageOptions)}
+        ${makeInput('Round / fixture label','tmatch-round',old?.roundName || old?.round || stageOptions.find(item => item.value === stage)?.label || 'Grove League','text','maxlength="80" required')}
+        ${makeInput('Match number','tmatch-number',old?.matchNo ?? old?.matchNumber ?? old?.number ?? '','number','min="1" step="1"')}
+        ${makeInput('Matchday label','tmatch-day',old?.dayLabel || old?.matchDay || old?.dayNumber || old?.day || '','text','maxlength="50" placeholder="e.g. Day 1"')}
+        ${makeSelect('Match Center report (optional)','tmatch-report-link',old?.matchReportId || '',reportOptions)}
+        ${selectSide('A',a.select)}
+        ${selectSide('B',b.select)}
+        ${makeInput('Score A','tmatch-score-a',scoreA,'number','min="0" step="1"')}
+        ${makeInput('Score B','tmatch-score-b',scoreB,'number','min="0" step="1"')}
+        ${makeInput('Map','tmatch-map',old?.map || old?.mapName || old?.matchMap || '','text','maxlength="60"')}
+        ${makeInput('Date & time','tmatch-date-time',dateValue,'datetime-local')}
+        ${makeSelect('Status','tmatch-status',old?.status || old?.matchStatus || 'scheduled',[{value:'scheduled',label:'Scheduled'},{value:'live',label:'Live'},{value:'completed',label:'Completed'}])}
+        ${makeInput('VOD / proof link','tmatch-vod',old?.vodUrl || old?.proofUrl || old?.matchProofUrl || old?.youtubeUrl || '','url')}
+      </div>
+      <p class="form-hint">This form updates the fields used by the public fixture and match report. Other existing match fields are kept when editing.</p>
+    `, `<button class="quiet-action" data-modal-close>Cancel</button><button class="primary-action" id="save-tmatch"><i class="fa-solid fa-floppy-disk"></i> ${old ? 'Save match' : 'Add match'}</button>`);
+    ['a','b'].forEach(side => {
+      const select = $('tmatch-team-' + side);
+      const custom = $('tmatch-team-' + side + '-custom');
+      select.addEventListener('change', () => { custom.style.display = select.value === '__custom__' ? 'block' : 'none'; });
+    });
+    $('save-tmatch').addEventListener('click', async () => {
       try {
-        let data; try { data = JSON.parse($('raw-json').value); } catch (_) { throw new Error('Document JSON is invalid.'); }
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Document JSON must be an object.');
-        const docId = old ? old.id : $('raw-id').value.trim();
-        const collectionRef = db.collection(collection);
-        if (docId) await collectionRef.doc(docId).set(data,{merge:true}); else await collectionRef.add(data);
-        showToast('Tournament document saved.'); closeModal();
-      } catch (error) { showToast(error.message || 'Could not save document.','error'); }
+        requirePermission('tourney_scores');
+        const resolveSide = side => {
+          const selected = $('tmatch-team-' + side.toLowerCase()).value;
+          if (selected && selected !== '__custom__') {
+            const team = getTeamRecord(selected);
+            if (!team) throw new Error(`Team ${side} is no longer available. Refresh and try again.`);
+            return {id:team.id,name:team.name || team.id};
+          }
+          return {id:null,name:$('tmatch-team-' + side.toLowerCase() + '-custom').value.trim() || 'TBD'};
+        };
+        const teamA = resolveSide('A'); const teamB = resolveSide('B');
+        if (teamA.id && teamB.id && teamA.id === teamB.id) throw new Error('Choose two different teams.');
+        const roundName = $('tmatch-round').value.trim();
+        if (!roundName) throw new Error('Enter a round or fixture label.');
+        const scoreAValue = $('tmatch-score-a').value.trim();
+        const scoreBValue = $('tmatch-score-b').value.trim();
+        if ((scoreAValue === '') !== (scoreBValue === '')) throw new Error('Enter both scores or leave both blank.');
+        const status = $('tmatch-status').value;
+        const dateText = $('tmatch-date-time').value;
+        const timestamp = dateText ? new Date(dateText).getTime() : null;
+        if (dateText && !Number.isFinite(timestamp)) throw new Error('Choose a valid match date and time.');
+        const optional = (patch, key, value) => {
+          if (value !== '' && value !== null && value !== undefined) patch[key] = value;
+          else if (old) patch[key] = firebase.firestore.FieldValue.delete();
+        };
+        const patch = {};
+        if (old) {
+          const editable = new Set(['id','stage','stageKey','stageName','roundName','round','matchNo','matchNumber','number','dayLabel','matchDay','dayNumber','day','dateLabel','teamA','teamAId','teamAName','teamB','teamBId','teamBName','teamAScore','scoreA','aScore','score','teamBScore','scoreB','bScore','map','mapName','matchMap','timestamp','scheduledAt','matchDate','date','status','matchStatus','vodUrl','proofUrl','matchProofUrl','youtubeUrl','matchReportId']);
+          Object.entries(old).forEach(([key,value]) => { if (key !== 'id' && !editable.has(key)) patch[key] = value; });
+          ['round','matchNumber','number','matchDay','dayNumber','day','dateLabel','teamA','teamB','scoreA','aScore','score','scoreB','bScore','mapName','matchMap','scheduledAt','matchDate','matchStatus'].forEach(key => { patch[key] = firebase.firestore.FieldValue.delete(); });
+        }
+        const stageValue = $('tmatch-stage').value;
+        const stageLabel = stageOptions.find(item => item.value === stageValue)?.label || 'Tournament';
+        patch.stage = stageValue; patch.stageKey = stageValue; patch.stageName = stageLabel; patch.roundName = roundName;
+        optional(patch,'matchNo', $('tmatch-number').value ? Number($('tmatch-number').value) : '');
+        optional(patch,'dayLabel',$('tmatch-day').value.trim());
+        optional(patch,'teamAId',teamA.id); patch.teamAName = teamA.name;
+        optional(patch,'teamBId',teamB.id); patch.teamBName = teamB.name;
+        optional(patch,'teamAScore',scoreAValue === '' ? '' : Number(scoreAValue));
+        optional(patch,'teamBScore',scoreBValue === '' ? '' : Number(scoreBValue));
+        optional(patch,'map',$('tmatch-map').value.trim());
+        optional(patch,'vodUrl',$('tmatch-vod').value.trim());
+        optional(patch,'matchReportId',$('tmatch-report-link').value);
+        patch.status = status;
+        optional(patch,'timestamp',timestamp);
+        optional(patch,'date',timestamp === null ? '' : new Date(timestamp).toISOString());
+        if (timestamp === null && old) patch.scheduledAt = firebase.firestore.FieldValue.delete();
+        else if (timestamp !== null) patch.scheduledAt = new Date(timestamp).toISOString();
+        if (old) await db.collection('tournament_matches').doc(old.id).set(patch,{merge:true});
+        else await db.collection('tournament_matches').add(patch);
+        closeModal();
+        showToast(old ? 'Tournament match updated.' : 'Tournament match added.');
+      } catch (error) { showToast(error.message || 'Could not save tournament match.','error'); }
     });
   }
 
@@ -1071,7 +1217,7 @@
     }
     return value;
   }
-  const BACKUP_COLLECTIONS = ['teams','players','matches','tournament_slots','tournament_matches','tokens','settings'];
+  const BACKUP_COLLECTIONS = ['teams','players','matches','tournament_slots','tournament_matches','registration_applications','tokens','settings'];
   async function exportBackup() {
     requireMaster();
     const firestore = {};
@@ -1142,7 +1288,7 @@
     const close = event.target.closest('[data-modal-close]');
     if (close) { closeModal(); return; }
     try {
-    const target = event.target.closest('[data-edit-team],[data-delete-team],[data-edit-player],[data-delete-player],[data-edit-match],[data-delete-match],[data-raw-edit],[data-delete-token],[data-copy-token],[data-edit-subadmin],[data-reset-subadmin],[data-delete-subadmin],[data-view-application],[data-review-application]');
+    const target = event.target.closest('[data-edit-team],[data-delete-team],[data-edit-player],[data-delete-player],[data-edit-match],[data-delete-match],[data-edit-slot],[data-edit-tmatch],[data-delete-token],[data-copy-token],[data-edit-subadmin],[data-reset-subadmin],[data-delete-subadmin],[data-view-application],[data-review-application]');
       if (!target) return;
       if (target.dataset.editTeam) return openTeamEditor(target.dataset.editTeam);
       if (target.dataset.deleteTeam) return await deleteTeam(target.dataset.deleteTeam);
@@ -1150,7 +1296,8 @@
       if (target.dataset.deletePlayer) return await deletePlayer(target.dataset.deletePlayer);
       if (target.dataset.editMatch) return openMatchEditor(target.dataset.editMatch);
       if (target.dataset.deleteMatch) return await deleteMatch(target.dataset.deleteMatch);
-      if (target.dataset.rawEdit) { const [collection,id] = target.dataset.rawEdit.split('|'); return openRawEditor(collection,id); }
+      if (target.dataset.editSlot) return openSlotEditor(target.dataset.editSlot);
+      if (target.dataset.editTmatch) return openTournamentMatchEditor(target.dataset.editTmatch);
       if (target.dataset.deleteToken) return await deleteToken(target.dataset.deleteToken);
       if (target.dataset.copyToken) return await copyText(target.dataset.copyToken,'Token copied.');
       if (target.dataset.editSubadmin) { const record = state.subAdmins.find(a => (a.uid || a.id) === target.dataset.editSubadmin); if (record) return openSubAdminEditor(record); }
@@ -1196,7 +1343,7 @@
   $('add-player-button').addEventListener('click', () => { try { openPlayerEditor(); } catch(e) { showToast(e.message,'error'); } });
   $('add-match-button').addEventListener('click', () => { try { openMatchEditor(); } catch(e) { showToast(e.message,'error'); } });
   $('add-slot-button').addEventListener('click', () => { try { openSlotEditor(); } catch(e) { showToast(e.message,'error'); } });
-  $('add-tmatch-button').addEventListener('click', () => { try { openRawEditor('tournament_matches'); } catch(e) { showToast(e.message,'error'); } });
+  $('add-tmatch-button').addEventListener('click', () => { try { openTournamentMatchEditor(); } catch(e) { showToast(e.message,'error'); } });
   $('generate-token').addEventListener('click', async () => { try { await generateToken(); } catch(e) { showToast(e.message || 'Token generation failed.','error'); } });
   $('migrate-tokens')?.addEventListener('click', async () => { try { await migrateLegacyTokens(); } catch(e) { console.error(e); showToast(e.message || 'Existing tokens could not be prepared.','error'); } });
   $('save-announcement').addEventListener('click', async () => { try { await saveAnnouncement(); } catch(e) { showToast(e.message,'error'); } });

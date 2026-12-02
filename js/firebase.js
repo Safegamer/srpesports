@@ -364,7 +364,10 @@ function getAllPlayersWithStats() {
 
   SRP.matches.forEach((match) => {
     const status = String(match.status || match.matchStatus || '').trim().toLowerCase();
-    const isCompleted = publishedStatuses.has(status) || match.completed === true || match.isComplete === true;
+    const hasBothScores = [match.teamAScore ?? match.scoreA ?? match.aScore ?? match.score?.a, match.teamBScore ?? match.scoreB ?? match.bScore ?? match.score?.b]
+      .every(value => value !== undefined && value !== null && value !== '');
+    const explicitlyUnfinished = ['scheduled', 'upcoming', 'live', 'in progress', 'in-progress'].includes(status);
+    const isCompleted = publishedStatuses.has(status) || match.completed === true || match.isComplete === true || (!explicitlyUnfinished && hasBothScores);
     if (!isCompleted || !Array.isArray(match.stats)) return;
 
     match.stats.forEach((stat) => {
@@ -385,10 +388,16 @@ function getAllPlayersWithStats() {
   const all = [];
   SRP.teams.forEach((team) => {
     getPlayersForTeam(team).forEach((player) => {
-      const stableStats = byPlayerId[player.id];
+      const stableStats = byPlayerId[player.id] || newBucket();
       const legacyStats = byLegacyNameAndTeam[keyFor(team.id, player.ign)]
-        || byLegacyNameAndTeam[keyFor(team.name, player.ign)];
-      const stats = stableStats || legacyStats || newBucket();
+        || byLegacyNameAndTeam[keyFor(team.name, player.ign)]
+        || newBucket();
+      const stats = {
+        kills: stableStats.kills + legacyStats.kills,
+        deaths: stableStats.deaths + legacyStats.deaths,
+        assists: stableStats.assists + legacyStats.assists,
+        matches: stableStats.matches + legacyStats.matches
+      };
       const kd = stats.deaths > 0 ? (stats.kills / stats.deaths).toFixed(2) : stats.kills.toFixed(2);
       all.push({ ...player, teamName: team.name, teamLogo: team.logoUrl || '', teamDisqualified: !!team.disqualified, ...stats, kd });
     });
