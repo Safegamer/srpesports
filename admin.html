@@ -154,16 +154,23 @@
               <div class="form-row"><label class="field-label" for="setting-team-limit">Team capacity</label><input class="admin-field" id="setting-team-limit" type="number" min="2" max="128"></div>
               <div class="form-row"><label class="field-label" for="setting-matches-per-team">Matches per team</label><input class="admin-field" id="setting-matches-per-team" type="number" min="1" max="50"></div>
               <div class="form-row"><label class="field-label" for="setting-max-subs">Maximum substitutes</label><input class="admin-field" id="setting-max-subs" type="number" min="0" max="10"></div>
-              <div class="form-row"><label class="field-label" for="setting-prize">Prize pool (₹)</label><input class="admin-field" id="setting-prize" placeholder="e.g. 10000"></div>
-              <div class="form-row full"><label class="check-row setting-toggle"><input type="checkbox" id="setting-registration-open"><span><strong>Open team registration</strong><small>Players can submit team applications while slots remain.</small></span></label></div>
+                            <div class="form-row full"><label class="check-row setting-toggle"><input type="checkbox" id="setting-registration-open"><span><strong>Open team registration</strong><small>Players can submit team applications while slots remain.</small></span></label></div>
               <div class="form-row full"><label class="field-label" for="setting-maintenance-note">Maintenance notice</label><input class="admin-field" id="setting-maintenance-note"></div>
               <div class="form-row full"><label class="check-row setting-toggle"><input type="checkbox" id="setting-maintenance"><span><strong>Maintenance mode</strong><small>Pause public pages and show your notice.</small></span></label></div>
             </div>
             <button class="primary-action" id="save-settings" style="margin-top:15px"><i class="fa-solid fa-floppy-disk"></i> Save settings</button>
           </section>
-          <section class="panel-card"><div class="panel-title">Rules document</div><p class="panel-subtitle">Edit settings/rules as JSON. Existing fields are preserved when you save a valid object.</p>
-            <label class="field-label" for="rules-json">Rules JSON</label><textarea class="admin-textarea" id="rules-json" style="min-height:260px"></textarea>
-            <button class="primary-action" id="save-rules" style="margin-top:12px"><i class="fa-solid fa-scale-balanced"></i> Save rules</button>
+          <section class="panel-card"><div class="panel-title">Rules & Prize</div><p class="panel-subtitle">Write your notice and add each rule below. Players see these on the public Rules & Prize page.</p>
+            <label class="field-label" for="setting-prize">Prize pool display text</label><input class="admin-field" id="setting-prize" type="text" placeholder="e.g. ₹25,000 cash prize"><p class="form-hint">Type the amount and details; the public page adds the “Prize pool” label.</p>
+            <label class="field-label" for="rules-notice">Additional notice</label><textarea class="admin-textarea" id="rules-notice" style="min-height:90px" placeholder="Type any extra notice for players..."></textarea>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:17px"><strong class="field-label" style="margin:0">Rule sections</strong><button class="quiet-action" type="button" id="add-rule-section"><i class="fa-solid fa-plus"></i> Add a rule</button></div>
+            <div id="rules-sections" style="display:grid;gap:12px;margin-top:12px"></div>
+            <button class="primary-action" id="save-rules" style="margin-top:15px"><i class="fa-solid fa-scale-balanced"></i> Save rules & prize</button>
+          </section>
+            <label class="field-label" for="rules-notice">Additional notice</label><textarea class="admin-textarea" id="rules-notice" style="min-height:90px" placeholder="Type any extra notice for players..."></textarea>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:17px"><strong class="field-label" style="margin:0">Rule sections</strong><button class="quiet-action" type="button" id="add-rule-section"><i class="fa-solid fa-plus"></i> Add a rule</button></div>
+            <div id="rules-sections" style="display:grid;gap:12px;margin-top:12px"></div>
+            <button class="primary-action" id="save-rules" style="margin-top:15px"><i class="fa-solid fa-scale-balanced"></i> Save rules & prize</button>
           </section>
         </div>
       </section>
