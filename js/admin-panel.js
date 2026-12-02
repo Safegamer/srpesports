@@ -654,7 +654,90 @@
     });
   }
 
-  function openMatchEditor(id = null) {
+  function playersForMatchTeam(teamId) {
+    const registered = state.players.filter(player => player.teamId === teamId);
+    if (registered.length) return registered;
+    const team = state.teams.find(item => item.id === teamId);
+    const roster = team?.roster || {};
+    const legacy = [];
+    ['p1','p2','p3','p4'].forEach((key, index) => {
+      const ign = String(roster[key] || '').trim();
+      if (ign) legacy.push({ id: `legacy_${teamId}_${key}`, teamId, ign, isSub: false, role: index === 0 ? 'IGL' : 'Starter' });
+    });
+    ['sub1','sub2','sub3','sub4'].forEach(key => {
+      const ign = String(roster[key] || '').trim();
+      if (ign) legacy.push({ id: `legacy_${teamId}_${key}`, teamId, ign, isSub: true, role: 'Substitute' });
+    });
+    return legacy;
+  }
+
+  function renderMatchStatsRoster(savedStats = [], enabled = true) {
+    const host = $('match-stats-roster');
+    if (!host) return;
+    const teamIds = [$('match-team-a')?.value, $('match-team-b')?.value].filter(Boolean);
+    const saved = Array.isArray(savedStats) ? savedStats : [];
+    const getSaved = (player, team) => saved.find(item => {
+      if (item.playerId && String(item.playerId) === String(player.id)) return true;
+      const playerName = String(item.player || item.ign || item.playerName || '').trim().toLowerCase();
+      const savedTeamId = String(item.teamId || '').trim();
+      const savedTeam = String(item.team || item.teamName || '').trim().toLowerCase();
+      return !item.playerId && playerName === String(player.ign || '').trim().toLowerCase()
+        && (savedTeamId ? savedTeamId === String(team.id) : (!savedTeam || savedTeam === String(team.name || '').trim().toLowerCase()));
+    });
+    if (teamIds.length < 2) {
+      host.innerHTML = '<div class="form-hint">Choose both teams to load their registered players.</div>';
+      return;
+    }
+    const html = teamIds.map(teamId => {
+      const team = state.teams.find(item => item.id === teamId);
+      const players = playersForMatchTeam(teamId);
+      return `<section style="margin-top:12px;padding:14px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.025)">
+        <h4 style="margin:0 0 10px;color:#bbf7d0;font-size:13px;font-weight:800">${esc(team?.name || teamId)} <span style="color:#8b9b91;font-weight:500">· ${players.length} players</span></h4>
+        ${players.length ? players.map(player => {
+          const stat = getSaved(player, team || { id: teamId, name: teamId });
+          const checked = !!stat;
+          const key = encodeURIComponent(String(player.id));
+          return `<div style="display:grid;grid-template-columns:minmax(120px,1.4fr) repeat(3,minmax(64px,.55fr));align-items:center;gap:8px;padding:8px 0;border-top:1px solid rgba(255,255,255,.05)">
+            <label style="display:flex;align-items:center;gap:8px;min-width:0;color:#e5eee8;font-size:12px;font-weight:700">
+              <input type="checkbox" data-stat-player="${esc(key)}" ${checked ? 'checked' : ''} ${enabled ? '' : 'disabled'}>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(player.ign || 'Unnamed player')}${player.isSub ? ' <span style="color:#87998e;font-weight:500">(Sub)</span>' : ''}</span>
+            </label>
+            ${['kills','deaths','assists'].map((field, index) => `<label style="display:block;color:#91a397;font-size:10px;font-weight:700"><span>${['K','D','A'][index]}</span><input class="admin-field" style="width:100%;margin-top:3px;padding:7px 8px" type="number" min="0" step="1" data-stat-value="${esc(key)}" data-stat-field="${field}" value="${esc(stat?.[field] ?? 0)}" ${checked && enabled ? '' : 'disabled'} aria-label="${field} for ${esc(player.ign || 'player')}"></label>`).join('')}
+          </div>`;
+        }).join('') : '<div class="form-hint">No registered players were found for this team.</div>'}
+      </section>`;
+    }).join('');
+    host.innerHTML = `<div class="field-label">Player performance</div><div class="form-hint">Select players who participated. K/D/A is saved with the match and shown publicly only after the match is completed.</div>${html}`;
+    host.querySelectorAll('[data-stat-player]').forEach(checkbox => checkbox.addEventListener('change', () => {
+      const key = checkbox.dataset.statPlayer;
+      host.querySelectorAll(`[data-stat-value="${key}"]`).forEach(input => {
+        input.disabled = !checkbox.checked || !enabled;
+        if (checkbox.checked && input.value === '') input.value = '0';
+      });
+    }));
+  }
+
+  function collectMatchStats() {
+    const host = $('match-stats-roster');
+    const selected = [];
+    host?.querySelectorAll('[data-stat-player]:checked').forEach(checkbox => {
+      const id = decodeURIComponent(checkbox.dataset.statPlayer || '');
+      const player = playersForMatchTeam($('match-team-a').value).concat(playersForMatchTeam($('match-team-b').value)).find(item => String(item.id) === id);
+      if (!player) throw new Error('A selected player is no longer in the loaded roster. Refresh and try again.');
+      const team = state.teams.find(item => item.id === player.teamId);
+      const stat = { playerId: player.id, player: player.ign || 'Player', ign: player.ign || 'Player', teamId: player.teamId, team: team?.name || player.teamId, teamName: team?.name || player.teamId };
+      ['kills','deaths','assists'].forEach(field => {
+        const input = host.querySelector(`[data-stat-value="${encodeURIComponent(String(player.id))}"][data-stat-field="${field}"]`);
+        const value = Number(input?.value);
+        if (!Number.isInteger(value) || value < 0) throw new Error(`Enter a whole number of 0 or more for ${field} on ${player.ign || 'the selected player'}.`);
+        stat[field] = value;
+      });
+      selected.push(stat);
+    });
+    return selected;
+  }
+
+    function openMatchEditor(id = null) {
     const old = id ? getMatchRecord(id) : null;
     if (!old) requirePermission('match_create');
     else if (!canAny(['match_edit_score','match_edit_stats','match_edit_vod'])) throw new Error('You cannot edit this match.');
@@ -673,9 +756,14 @@
         ${makeInput('Date label','match-date',old?.date || new Date().toLocaleDateString('en-IN'),'text',editScore ? '' : 'disabled')}
         ${makeInput('VOD / proof URL','match-vod',old?.vodUrl || old?.proofUrl || '','url',editVod ? '' : 'disabled')}
         <div class="form-row full"><label class="field-label" for="match-status">Status</label><select id="match-status" class="admin-select" ${editScore ? '' : 'disabled'}><option value="scheduled" ${(old?.status || 'scheduled')==='scheduled'?'selected':''}>Scheduled</option><option value="live" ${old?.status==='live'?'selected':''}>Live</option><option value="completed" ${old?.status==='completed'?'selected':''}>Completed</option></select></div>
-        <div class="form-row full"><label class="field-label" for="match-stats">Player statistics JSON array</label><textarea id="match-stats" class="admin-textarea" ${editStats ? '' : 'disabled'}>${esc(JSON.stringify(old?.stats || [],null,2))}</textarea><div class="form-hint">Example: [{"player":"IGN","team":"Team Name","kills":5,"deaths":2,"assists":1}]</div></div>
+        <div class="form-row full" id="match-stats-roster"></div>
       </div>
     `, `<button class="quiet-action" data-modal-close>Cancel</button><button class="primary-action" id="save-match"><i class="fa-solid fa-floppy-disk"></i> Save match</button>`);
+    const refreshStatsRoster = () => renderMatchStatsRoster(old?.stats || [], editStats);
+    $('match-team-a').addEventListener('change', refreshStatsRoster);
+    $('match-team-b').addEventListener('change', refreshStatsRoster);
+    refreshStatsRoster();
+
     $('save-match').addEventListener('click', async () => {
       try {
         const patch = {};
@@ -690,12 +778,7 @@
           if (patch.status === 'completed' || !old) patch.timestamp = Date.now();
         }
         if (!old || can('match_edit_vod')) patch.vodUrl = $('match-vod').value.trim();
-        if (!old || can('match_edit_stats')) {
-          let stats;
-          try { stats = JSON.parse($('match-stats').value || '[]'); } catch (_) { throw new Error('Player statistics must be valid JSON.'); }
-          if (!Array.isArray(stats)) throw new Error('Player statistics must be a JSON array.');
-          patch.stats = stats;
-        }
+        if (!old || can('match_edit_stats')) patch.stats = collectMatchStats();
         if (old) { await db.collection('matches').doc(old.id).set(patch,{merge:true}); showToast('Match updated.'); }
         else { patch.title = `${patch.teamAName} vs ${patch.teamBName}`; patch.createdAt = firebase.firestore.FieldValue.serverTimestamp(); const ref = await db.collection('matches').add(patch); showToast(`Match created (${ref.id}).`); }
         closeModal();

@@ -356,25 +356,41 @@ function getPlayersForTeam(team) {
 }
 
 function getAllPlayersWithStats() {
-  const statMap = {};
-  SRP.matches.forEach((m) => {
-    (m.stats || []).forEach((s) => {
-      const key = `${(s.team || '').toLowerCase()}::${(s.player || '').trim().toLowerCase()}`;
-      if (!statMap[key]) statMap[key] = { kills: 0, deaths: 0, assists: 0, matches: 0 };
-      statMap[key].kills += parseInt(s.kills) || 0;
-      statMap[key].deaths += parseInt(s.deaths) || 0;
-      statMap[key].assists += parseInt(s.assists) || 0;
-      statMap[key].matches += 1;
+  const byPlayerId = Object.create(null);
+  const byLegacyNameAndTeam = Object.create(null);
+  const newBucket = () => ({ kills: 0, deaths: 0, assists: 0, matches: 0 });
+  const keyFor = (team, name) => `${String(team || '').trim().toLowerCase()}::${String(name || '').trim().toLowerCase()}`;
+  const publishedStatuses = new Set(['complete', 'completed', 'finished', 'played', 'done', 'result']);
+
+  SRP.matches.forEach((match) => {
+    const status = String(match.status || match.matchStatus || '').trim().toLowerCase();
+    const isCompleted = publishedStatuses.has(status) || match.completed === true || match.isComplete === true;
+    if (!isCompleted || !Array.isArray(match.stats)) return;
+
+    match.stats.forEach((stat) => {
+      const playerId = String(stat.playerId || stat.playerDocId || '').trim();
+      const playerName = String(stat.player || stat.ign || stat.playerName || '').trim();
+      const teamKey = String(stat.teamId || stat.teamName || stat.team || '').trim();
+      if (!playerId && (!playerName || !teamKey)) return;
+      const map = playerId ? byPlayerId : byLegacyNameAndTeam;
+      const key = playerId || keyFor(teamKey, playerName);
+      if (!map[key]) map[key] = newBucket();
+      map[key].kills += parseInt(stat.kills, 10) || 0;
+      map[key].deaths += parseInt(stat.deaths, 10) || 0;
+      map[key].assists += parseInt(stat.assists, 10) || 0;
+      map[key].matches += 1;
     });
   });
 
   const all = [];
   SRP.teams.forEach((team) => {
-    getPlayersForTeam(team).forEach((p) => {
-      const key = `${(team.name || '').toLowerCase()}::${(p.ign || '').trim().toLowerCase()}`;
-      const st = statMap[key] || { kills: 0, deaths: 0, assists: 0, matches: 0 };
-      const kd = st.deaths > 0 ? (st.kills / st.deaths).toFixed(2) : st.kills.toFixed(2);
-      all.push({ ...p, teamName: team.name, teamLogo: team.logoUrl || '', teamDisqualified: !!team.disqualified, ...st, kd });
+    getPlayersForTeam(team).forEach((player) => {
+      const stableStats = byPlayerId[player.id];
+      const legacyStats = byLegacyNameAndTeam[keyFor(team.id, player.ign)]
+        || byLegacyNameAndTeam[keyFor(team.name, player.ign)];
+      const stats = stableStats || legacyStats || newBucket();
+      const kd = stats.deaths > 0 ? (stats.kills / stats.deaths).toFixed(2) : stats.kills.toFixed(2);
+      all.push({ ...player, teamName: team.name, teamLogo: team.logoUrl || '', teamDisqualified: !!team.disqualified, ...stats, kd });
     });
   });
   return all;
