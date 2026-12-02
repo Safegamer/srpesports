@@ -57,6 +57,8 @@
     renderSocialLinks();
   }
   function compressPhoto(file) {
+    if (!file || !file.type.startsWith('image/')) return Promise.reject(new Error('Choose an image file.'));
+    if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error('Choose an image smaller than 5 MB.'));
     return new Promise((resolve, reject) => {
       const image = new Image();
       const url = URL.createObjectURL(file);
@@ -100,6 +102,8 @@
         if (!/^\d{6,20}$/.test(uid)) throw new Error(`Player ${index}: enter a Free Fire UID with 6 to 20 digits.`);
         players.push({ ign, uid, device, photo: file?.size ? await compressPhoto(file) : null });
       }
+      const teamLogoFile = formData.get('teamLogo');
+      const teamLogo = teamLogoFile?.size ? await compressPhoto(teamLogoFile) : null;
       status.textContent = 'Securely submitting your application…';
       const db = firebase.firestore();
       const token = String(formData.get('registrationToken') || '').trim().toUpperCase();
@@ -110,6 +114,7 @@
       const applicationRef = db.collection('registration_applications').doc();
       const application = {
         teamName: String(formData.get('teamName') || '').trim(),
+        ...(teamLogo ? { teamLogo } : {}),
         captainName: String(formData.get('captainName') || '').trim(),
         email: String(formData.get('contactEmail') || '').trim(),
         discord: String(formData.get('discordContact') || '').trim(),
@@ -159,7 +164,10 @@
         'unavailable': 'The registration service is temporarily unavailable. Please try again.',
         'internal': 'The application could not be saved. Please try again or contact SRP staff.'
       };
-      status.textContent = messages[error.code] || error.message || 'Could not submit the application. Please try again.';
+      const selectedTeamLogo = !!form.querySelector('[name="teamLogo"]')?.files?.[0];
+      status.textContent = error.code === 'permission-denied' && selectedTeamLogo
+        ? 'Team logo uploads need a Firestore rules update. Remove the optional logo and submit, or retry after SRP staff enables logo uploads.'
+        : (messages[error.code] || error.message || 'Could not submit the application. Please try again.');
       button.disabled = false; button.innerHTML = original;
     }
   }
@@ -206,7 +214,28 @@
       if (/Uid$/.test(event.target?.name || '')) event.target.value = event.target.value.replace(/\D/g, '').slice(0, 20);
     });
     registrationForm?.addEventListener('submit', (event) => { event.preventDefault(); submitRegistration(registrationForm); });
-    registrationForm?.querySelectorAll('.player-photo-input').forEach((input) => {
+    const teamLogoInput = $('team-logo-file');
+    teamLogoInput?.addEventListener('change', () => {
+      const help = $('team-logo-help');
+      const preview = $('team-logo-preview');
+      const file = teamLogoInput.files?.[0];
+      if (!file) { if (help) help.textContent = 'Choose an image from gallery or files · max 5 MB'; if (preview) { preview.hidden = true; preview.removeAttribute('src'); } return; }
+      const validType = file.type.startsWith('image/');
+      if (!validType || file.size > 5 * 1024 * 1024) {
+        teamLogoInput.value = '';
+        if (help) help.textContent = !validType ? 'Choose an image file.' : 'Image must be 5 MB or smaller.';
+        if (preview) { preview.hidden = true; preview.removeAttribute('src'); }
+        return;
+      }
+      if (help) help.textContent = `${file.name} · ${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+      if (preview) {
+        if (preview.dataset.previewUrl) URL.revokeObjectURL(preview.dataset.previewUrl);
+        preview.dataset.previewUrl = URL.createObjectURL(file);
+        preview.src = preview.dataset.previewUrl;
+        preview.hidden = false;
+      }
+    });
+        registrationForm?.querySelectorAll('.player-photo-input').forEach((input) => {
       input.addEventListener('change', () => {
         const help = input.closest('.player-photo-field')?.querySelector('.photo-help');
         const file = input.files?.[0];
@@ -251,3 +280,4 @@
     wire(); render();
   };
 })();
+

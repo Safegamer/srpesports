@@ -275,7 +275,7 @@
       if (state.teams.length >= capacity) throw new Error('The season is full. Free a team place before approving.');
       const group = String.fromCharCode(65 + Math.min(3, Math.floor(state.teams.length / Math.max(1, Math.ceil(capacity / 4)))));
       transaction.set(teamRef, {
-        name: app.teamName, group, disqualified: false, rosterLocked: false,
+        name: app.teamName, logoUrl: app.teamLogo || '', group, disqualified: false, rosterLocked: false,
         createdAt: firebase.firestore.FieldValue.serverTimestamp(),
         registrationApplicationId: id
       });
@@ -470,7 +470,13 @@
     openModal(old ? 'Edit team' : 'Add team', `
       <div class="form-grid">
         ${makeInput('Team name','team-name',old?.name || '', 'text', `maxlength="48" ${canEdit ? '' : 'disabled'}`)}
-        ${makeInput('Logo URL','team-logo',old?.logoUrl || '', 'url', canEdit ? '' : 'disabled')}
+        <div class="form-row full">
+          <label class="field-label" for="team-logo-file">Team logo</label>
+          <input class="admin-field" id="team-logo-file" type="file" accept="image/*" ${canEdit ? '' : 'disabled'}>
+          <div class="form-hint">Choose from your gallery or files. The image is compressed before saving.</div>
+          <img id="team-logo-preview" src="${esc(old?.logoUrl || '')}" alt="Team logo preview" ${old?.logoUrl ? '' : 'hidden'} style="display:block;max-width:140px;max-height:140px;object-fit:cover;border-radius:12px;margin-top:8px">
+          <label class="check-row" style="margin-top:8px"><input id="team-logo-remove" type="checkbox" ${old?.logoUrl && canEdit ? '' : 'disabled'}> Remove current logo</label>
+        </div>
         ${makeSelect('Group','team-group',old?.group || 'A',[{value:'A',label:'Group A'},{value:'B',label:'Group B'}],canEdit ? '' : 'disabled')}
         <div class="form-row"><label class="field-label">Roster status</label><label class="check-row"><input id="team-roster-lock" type="checkbox" ${old?.rosterLocked ? 'checked' : ''} ${canLock ? '' : 'disabled'}> Lock roster</label></div>
         <div class="form-row full"><label class="check-row"><input id="team-disqualified" type="checkbox" ${old?.disqualified ? 'checked' : ''} ${canDq ? '' : 'disabled'}> Disqualified</label></div>
@@ -478,50 +484,68 @@
       </div>
       <p class="form-hint">Team rosters are managed separately in the Players section. Existing unknown team fields are preserved.</p>
     `, `<button class="quiet-action" data-modal-close>Cancel</button><button class="primary-action" id="save-team"><i class="fa-solid fa-floppy-disk"></i> Save team</button>`);
+    let previewObjectUrl = '';
+    const logoInput = $('team-logo-file');
+    const logoPreview = $('team-logo-preview');
+    const removeLogo = $('team-logo-remove');
+    logoInput.addEventListener('change', () => {
+      if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+      previewObjectUrl = '';
+      const file = logoInput.files?.[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) {
+        logoInput.value = '';
+        showToast(!file.type.startsWith('image/') ? 'Choose an image file.' : 'Choose an image smaller than 5 MB.', 'error');
+        return;
+      }
+      removeLogo.checked = false;
+      previewObjectUrl = URL.createObjectURL(file);
+      logoPreview.src = previewObjectUrl;
+      logoPreview.hidden = false;
+    });
+    removeLogo.addEventListener('change', () => {
+      if (removeLogo.checked) {
+        logoInput.value = '';
+        logoPreview.hidden = true;
+      } else if (old?.logoUrl) logoPreview.hidden = false;
+    });
     $('save-team').addEventListener('click', async () => {
       try {
-        const current = old ? {...old} : {};
         const patch = {};
         const name = $('team-name').value.trim();
         if (!name) throw new Error('Team name is required.');
         if (!old) requirePermission('team_add');
-        if (!old || can('team_edit_info')) { patch.name = name; patch.logoUrl = $('team-logo').value.trim(); patch.group = $('team-group').value; }
+        if (!old || can('team_edit_info')) {
+          patch.name = name;
+          patch.group = $('team-group').value;
+          const logoFile = logoInput.files?.[0];
+          if (logoFile) patch.logoUrl = await compressAdminPlayerPhoto(logoFile);
+          else if (removeLogo.checked) patch.logoUrl = '';
+          else if (!old) patch.logoUrl = '';
+        }
         if (old && can('team_dq')) { patch.disqualified = $('team-disqualified').checked; patch.dqReason = $('team-dq-reason').value.trim(); }
         if (old && can('team_lock_roster')) patch.rosterLocked = $('team-roster-lock').checked;
         if (!old) {
           patch.disqualified = false; patch.rosterLocked = false; patch.createdAt = firebase.firestore.FieldValue.serverTimestamp();
           const ref = db.collection('teams').doc();
-          if (isMaster()) {
-            const settingsRef = db.collection('settings').doc('tournament');
-            await db.runTransaction(async transaction => {
-              const settingsSnap = await transaction.get(settingsRef);
-              const settings = settingsSnap.exists ? settingsSnap.data() : {};
-              const reserved = Number(settings.registrationReservedCount);
-              const capacity = Math.max(1, Math.min(128, Number(settings.totalTeams) || 24));
-              if (!Number.isInteger(reserved)) throw new Error('Registration capacity is not initialized. Open the admin dashboard again and retry.');
-              if (reserved >= capacity) throw new Error('The season has no free team places.');
-              transaction.set(ref, patch);
-              transaction.update(settingsRef, { registrationReservedCount: reserved + 1, lastManualTeamId: ref.id });
-            });
-          } else {
-            const settingsRef = db.collection('settings').doc('tournament');
-            await db.runTransaction(async transaction => {
-              const settingsSnap = await transaction.get(settingsRef);
-              const settings = settingsSnap.exists ? settingsSnap.data() : {};
-              const reserved = Number(settings.registrationReservedCount);
-              const capacity = Math.max(1, Math.min(128, Number(settings.totalTeams) || 24));
-              if (!Number.isInteger(reserved)) throw new Error('Registration capacity is not initialized. Ask the master administrator to open the admin dashboard.');
-              if (reserved >= capacity) throw new Error('The season has no free team places.');
-              transaction.set(ref, patch);
-              transaction.update(settingsRef, { registrationReservedCount: reserved + 1, lastManualTeamId: ref.id });
-            });
-          }
+          const settingsRef = db.collection('settings').doc('tournament');
+          await db.runTransaction(async transaction => {
+            const settingsSnap = await transaction.get(settingsRef);
+            const settings = settingsSnap.exists ? settingsSnap.data() : {};
+            const reserved = Number(settings.registrationReservedCount);
+            const capacity = Math.max(1, Math.min(128, Number(settings.totalTeams) || 24));
+            if (!Number.isInteger(reserved)) throw new Error('Registration capacity is not initialized. Open the admin dashboard again and retry.');
+            if (reserved >= capacity) throw new Error('The season has no free team places.');
+            transaction.set(ref, patch);
+            transaction.update(settingsRef, { registrationReservedCount: reserved + 1, lastManualTeamId: ref.id });
+          });
           showToast(`Team created (${ref.id}).`);
         } else {
           if (!Object.keys(patch).length) throw new Error('No editable fields are available for your account.');
           await db.collection('teams').doc(old.id).set(patch, {merge:true});
           showToast('Team updated.');
         }
+        if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
         closeModal();
       } catch (error) { showToast(error.message || 'Could not save team.', 'error'); }
     });
@@ -787,7 +811,7 @@
   }
 
   function openRawEditor(collection, id = null) {
-    if (collection === 'tournament_slots' && !id) return openSlotEditor();
+    if (collection === 'tournament_slots') return openSlotEditor(id);
     const permission = collection === 'tournament_slots' ? 'tourney_slots' : 'tourney_scores';
     requirePermission(permission);
     const list = collection === 'tournament_slots' ? state.slots : state.tournamentMatches;
@@ -810,23 +834,24 @@
     });
   }
 
-  function openSlotEditor() {
+  function openSlotEditor(id = null) {
     requirePermission('tourney_slots');
+    const old = id ? state.slots.find(slot => slot.id === id) : null;
     const groupKey = (slot) => String(slot.group || slot.groupName || '').toUpperCase().replace(/^GROUP\s*/, '');
-    const nextGroupSlot = (group) => Math.max(0, ...state.slots.filter(slot => groupKey(slot) === group).map(slot => Number(slot.groupSlot) || 0)) + 1;
-    const nextSlotNumber = Math.max(0, ...state.slots.map(slot => Number(slot.slotNumber) || 0)) + 1;
-    const defaultGroup = nextGroupSlot('A') <= 12 ? 'A' : 'B';
+    const nextGroupSlot = (group) => Math.max(0, ...state.slots.filter(slot => slot.id !== old?.id && groupKey(slot) === group).map(slot => Number(slot.groupSlot) || 0)) + 1;
+    const nextSlotNumber = Math.max(0, ...state.slots.filter(slot => slot.id !== old?.id).map(slot => Number(slot.slotNumber) || 0)) + 1;
+    const defaultGroup = old ? groupKey(old) : (nextGroupSlot('A') <= 12 ? 'A' : 'B');
     const teams = [{value:'',label:'Leave unassigned'}, ...state.teams.map(team => ({value:team.id,label:team.name || team.id}))];
-    openModal('Add tournament slot', `
+    openModal(old ? 'Edit tournament slot' : 'Add tournament slot', `
       <div class="form-grid">
-        ${makeInput('Slot number','slot-number',nextSlotNumber,'number','min="1" step="1" required')}
+        ${makeInput('Slot number','slot-number',old?.slotNumber ?? nextSlotNumber,'number','min="1" step="1" required')}
         ${makeSelect('Group','slot-group',defaultGroup,[{value:'A',label:'Group A · Amazon Grove'},{value:'B',label:'Group B · Sundar Grove'}])}
-        ${makeInput('Position in group','slot-group-position',nextGroupSlot(defaultGroup),'number','min="1" step="1" required')}
-        ${makeSelect('Team (optional)','slot-team','',teams)}
+        ${makeInput('Position in group','slot-group-position',old?.groupSlot ?? nextGroupSlot(defaultGroup),'number','min="1" step="1" required')}
+        ${makeSelect('Team (optional)','slot-team',old?.teamId || '',teams)}
       </div>
-      <label class="check-row setting-toggle" style="margin-top:14px"><input type="checkbox" id="slot-locked"><span><strong>Lock this slot</strong><small>Use this after the assignment is final.</small></span></label>
-      <p class="form-hint">You can leave the team empty and assign it later.</p>
-    `, `<button class="quiet-action" data-modal-close>Cancel</button><button class="primary-action" id="save-slot"><i class="fa-solid fa-floppy-disk"></i> Add slot</button>`);
+      <label class="check-row setting-toggle" style="margin-top:14px"><input type="checkbox" id="slot-locked" ${old?.locked ? 'checked' : ''}><span><strong>Lock this slot</strong><small>Use this after the assignment is final.</small></span></label>
+      <p class="form-hint">Choose a group and position. You can leave the team empty and assign it later.</p>
+    `, `<button class="quiet-action" data-modal-close>Cancel</button><button class="primary-action" id="save-slot"><i class="fa-solid fa-floppy-disk"></i> ${old ? 'Save slot' : 'Add slot'}</button>`);
     $('slot-group').addEventListener('change', () => { $('slot-group-position').value = nextGroupSlot($('slot-group').value); });
     $('save-slot').addEventListener('click', async () => {
       try {
@@ -835,12 +860,21 @@
         const groupSlot = Number($('slot-group-position').value);
         const group = $('slot-group').value;
         if (!Number.isInteger(slotNumber) || slotNumber < 1 || !Number.isInteger(groupSlot) || groupSlot < 1) throw new Error('Enter valid positive slot and group numbers.');
+        const duplicateSlot = state.slots.some(slot => slot.id !== old?.id && Number(slot.slotNumber) === slotNumber);
+        const duplicatePosition = state.slots.some(slot => slot.id !== old?.id && groupKey(slot) === group && Number(slot.groupSlot) === groupSlot);
+        if (duplicateSlot) throw new Error('That slot number is already in use.');
+        if (duplicatePosition) throw new Error('That position is already in use in this group.');
         const team = getTeamRecord($('slot-team').value);
         const data = {slotNumber,group,groupSlot,teamId:team?.id || null,teamName:team?.name || null,locked:$('slot-locked').checked};
-        const ref = await db.collection('tournament_slots').add(data);
-        showToast(`Slot ${slotNumber} added (${ref.id}).`);
+        if (old) {
+          await db.collection('tournament_slots').doc(old.id).set(data,{merge:true});
+          showToast(`Slot ${slotNumber} updated.`);
+        } else {
+          const ref = await db.collection('tournament_slots').add(data);
+          showToast(`Slot ${slotNumber} added (${ref.id}).`);
+        }
         closeModal();
-      } catch (error) { showToast(error.message || 'Could not add slot.','error'); }
+      } catch (error) { showToast(error.message || 'Could not save slot.','error'); }
     });
   }
 
@@ -1161,7 +1195,7 @@
   $('add-team-button').addEventListener('click', () => { try { openTeamEditor(); } catch(e) { showToast(e.message,'error'); } });
   $('add-player-button').addEventListener('click', () => { try { openPlayerEditor(); } catch(e) { showToast(e.message,'error'); } });
   $('add-match-button').addEventListener('click', () => { try { openMatchEditor(); } catch(e) { showToast(e.message,'error'); } });
-  $('add-slot-button').addEventListener('click', () => { try { openRawEditor('tournament_slots'); } catch(e) { showToast(e.message,'error'); } });
+  $('add-slot-button').addEventListener('click', () => { try { openSlotEditor(); } catch(e) { showToast(e.message,'error'); } });
   $('add-tmatch-button').addEventListener('click', () => { try { openRawEditor('tournament_matches'); } catch(e) { showToast(e.message,'error'); } });
   $('generate-token').addEventListener('click', async () => { try { await generateToken(); } catch(e) { showToast(e.message || 'Token generation failed.','error'); } });
   $('migrate-tokens')?.addEventListener('click', async () => { try { await migrateLegacyTokens(); } catch(e) { console.error(e); showToast(e.message || 'Existing tokens could not be prepared.','error'); } });
@@ -1198,3 +1232,4 @@
   }));
   ['team-search','player-search','match-search','token-search'].forEach(id => $(id).addEventListener('input',renderActivePage));
 })();
+
